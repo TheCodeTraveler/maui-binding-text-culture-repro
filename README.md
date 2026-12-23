@@ -8,14 +8,14 @@ In .NET MAUI, a two-way binding between text and a `decimal` or `DateTime` chang
 dotnet run -c Release
 ```
 
-It needs the .NET 11 SDK (11.0.100), but no workload, device or emulator. It is a console app that loads a XAML page, sets its `BindingContext`, and prints what the view model holds afterwards:
+It needs a .NET 11 SDK (11.0.1xx), but no workload, device or emulator. It is a console app that loads a XAML page, sets its `BindingContext`, and prints what the view model holds afterwards:
 
 ```xml
 <Entry Text="{Binding Price}" />
 <Entry Text="{Binding Due}" />
 ```
 
-The exit code is 0 only when the bug is shown and both the control and the workaround are clean. [CI](../../actions/workflows/repro.yml) runs the same command, so it turns red once .NET MAUI is fixed.
+The exit code is 0 only when the bug is shown and both the control and the workaround are clean. [CI](../../actions/workflows/repro.yml) runs the same command, so it turns red when it runs on a .NET MAUI version without the bug.
 
 ## Observed and expected
 
@@ -34,9 +34,9 @@ The view model starts with `Price` 2.75 and `Due` 2026-03-05. Expected: showing 
 ## Versions
 
 - `Microsoft.Maui.Controls.Xaml` 11.0.20 on `net11.0`
-- .NET SDK 11.0.100 (`global.json`)
+- .NET SDK 11.0.100 or a later 11.0.1xx patch (`global.json`)
 
-To try another version: `dotnet run -c Release -p:MauiVersion=10.0.130` (it shows the bug too).
+To try another version: `dotnet run -c Release -p:MauiVersion=10.0.130` (it shows the bug too). A version with the fix prints `bug shown = False` and exits with 1.
 
 ## Why it happens
 
