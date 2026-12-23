@@ -1,0 +1,129 @@
+diff --git a/src/Controls/src/BindingSourceGen/TargetTypeConversion.cs b/src/Controls/src/BindingSourceGen/TargetTypeConversion.cs
+index 4ab9992a..8a98ff31 100644
+--- a/src/Controls/src/BindingSourceGen/TargetTypeConversion.cs
++++ b/src/Controls/src/BindingSourceGen/TargetTypeConversion.cs
+@@ -92,7 +92,7 @@ public static class TargetTypeConversion
+ 			case Kind.None when toType.SpecialType == SpecialType.System_String && IsToStringValueConverterSource(fromType, compilation):
+ 				return fromType.TypeKind == TypeKind.Enum
+ 					? $"{expression}.ToString()"
+-					: $"{expression}.ToString(null, global::System.Globalization.CultureInfo.CurrentUICulture)";
++					: $"{expression}.ToString(null, global::System.Globalization.CultureInfo.CurrentCulture)";
+ 			default:
+ 				return null;
+ 		}
+diff --git a/src/Controls/src/Core/BindableProperty.cs b/src/Controls/src/Core/BindableProperty.cs
+index ef33b675..34361980 100644
+--- a/src/Controls/src/Core/BindableProperty.cs
++++ b/src/Controls/src/Core/BindableProperty.cs
+@@ -611,7 +611,7 @@ namespace Microsoft.Maui.Controls
+ 			}
+ 			if (KnownIValueConverters.TryGetValue(returnType, out IValueConverter valueConverter))
+ 			{
+-				value = valueConverter.Convert(value, returnType, null, CultureInfo.CurrentUICulture);
++				value = valueConverter.Convert(value, returnType, null, CultureInfo.CurrentCulture);
+ 				return true;
+ 			}
+ 
+diff --git a/src/Controls/tests/BindingSourceGen.UnitTests/TargetTypedBindingGenerationTests.cs b/src/Controls/tests/BindingSourceGen.UnitTests/TargetTypedBindingGenerationTests.cs
+index f87c73ee..df400292 100644
+--- a/src/Controls/tests/BindingSourceGen.UnitTests/TargetTypedBindingGenerationTests.cs
++++ b/src/Controls/tests/BindingSourceGen.UnitTests/TargetTypedBindingGenerationTests.cs
+@@ -334,6 +334,7 @@ public class TargetTypedBindingGenerationTests
+ 
+ 		// Label.TextProperty is a BindableProperty<string>, so the type of the property is known.
+ 		Assert.Contains("if (global::Microsoft.Maui.Controls.Internals.TypedBindingBase.CanUseGeneratedConversion(bindableProperty) &&", generated, StringComparison.Ordinal);
++		Assert.Contains("getter: source => (getter(source).ToString(null, global::System.Globalization.CultureInfo.CurrentCulture), true),", generated, StringComparison.Ordinal);
+ 		Assert.Contains("&& !ShouldUseSetter(mode, bindableProperty))", generated, StringComparison.Ordinal);
+ 		Assert.Contains("setter: null,", generated, StringComparison.Ordinal);
+ 		Assert.DoesNotContain("targetTypedSetter", generated, StringComparison.Ordinal);
+diff --git a/src/Controls/tests/Core.UnitTests/BindingTextCultureTests.cs b/src/Controls/tests/Core.UnitTests/BindingTextCultureTests.cs
+new file mode 100644
+index 00000000..edd310ef
+--- /dev/null
++++ b/src/Controls/tests/Core.UnitTests/BindingTextCultureTests.cs
+@@ -0,0 +1,85 @@
++using System;
++using System.ComponentModel;
++using System.Globalization;
++using Microsoft.Maui.Controls.Internals;
++using Xunit;
++
++namespace Microsoft.Maui.Controls.Core.UnitTests;
++
++public class BindingTextCultureTests : BaseTestFixture
++{
++	class Product : INotifyPropertyChanged
++	{
++		decimal? _price;
++		DateTime? _due;
++
++		public decimal? Price { get => _price; set { _price = value; OnPropertyChanged(nameof(Price)); } }
++		public DateTime? Due { get => _due; set { _due = value; OnPropertyChanged(nameof(Due)); } }
++
++		public event PropertyChangedEventHandler PropertyChanged;
++		void OnPropertyChanged(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
++	}
++
++	public static TheoryData<string, string, bool> Cultures()
++	{
++		var data = new TheoryData<string, string, bool>();
++		foreach (var (region, ui) in new[] { ("en-US", "en-US"), ("de-DE", "de-DE"), ("tr-TR", "tr-TR"), ("de-DE", "en-US"), ("tr-TR", "en-US"), ("fr-FR", "en-US"), ("en-GB", "en-US"), ("en-US", "de-DE") })
++		{
++			data.Add(region, ui, false);
++			data.Add(region, ui, true);
++		}
++		return data;
++	}
++
++	[Theory, MemberData(nameof(Cultures))]
++	public void ShowingADecimalKeepsTheSourceValue(string region, string ui, bool isTypedBinding)
++	{
++		SetCultures(region, ui);
++		var product = new Product { Price = 2.75m };
++
++		var entry = BindEntry(product, isTypedBinding, nameof(Product.Price), static p => p.Price, static (p, value) => p.Price = value);
++
++		Assert.Equal(2.75m, product.Price);
++		Assert.Equal(2.75m.ToString(CultureInfo.CurrentCulture), entry.Text);
++	}
++
++	[Theory, MemberData(nameof(Cultures))]
++	public void EditingADecimalInTheShownFormatStoresTheTypedValue(string region, string ui, bool isTypedBinding)
++	{
++		SetCultures(region, ui);
++		var product = new Product { Price = 2.75m };
++		var entry = BindEntry(product, isTypedBinding, nameof(Product.Price), static p => p.Price, static (p, value) => p.Price = value);
++
++		((IEntry)entry).Text = entry.Text.Replace('7', '8');
++
++		Assert.Equal(2.85m, product.Price);
++	}
++
++	[Theory, MemberData(nameof(Cultures))]
++	public void ShowingADateKeepsTheSourceValue(string region, string ui, bool isTypedBinding)
++	{
++		SetCultures(region, ui);
++		var due = new DateTime(2026, 3, 5);
++		var product = new Product { Due = due };
++
++		var entry = BindEntry(product, isTypedBinding, nameof(Product.Due), static p => p.Due, static (p, value) => p.Due = value);
++
++		Assert.Equal(due, product.Due);
++		Assert.Equal(due.ToString(CultureInfo.CurrentCulture), entry.Text);
++	}
++
++	static Entry BindEntry<T>(Product product, bool isTypedBinding, string path, Func<Product, T> get, Action<Product, T> set)
++	{
++		var entry = new Entry { BindingContext = product };
++		entry.SetBinding(Entry.TextProperty, isTypedBinding
++			? new TypedBinding<Product, T>(p => (get(p), true), set, new[] { new Tuple<Func<Product, object>, string>(p => p, path) }) { Mode = BindingMode.TwoWay }
++			: new Binding(path, BindingMode.TwoWay));
++		return entry;
++	}
++
++	static void SetCultures(string region, string ui)
++	{
++		CultureInfo.CurrentCulture = new CultureInfo(region, false);
++		CultureInfo.CurrentUICulture = new CultureInfo(ui, false);
++	}
++}
