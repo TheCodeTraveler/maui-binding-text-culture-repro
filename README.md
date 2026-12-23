@@ -2,6 +2,8 @@
 
 In .NET MAUI, a two-way binding between text and a `decimal` or `DateTime` changes the value in the view model as soon as the page is bound. Nothing has to be typed. It happens when the region format (`CurrentCulture`) and the display language (`CurrentUICulture`) differ.
 
+Reported in [dotnet/maui#42265](https://github.com/dotnet/maui/issues/42265).
+
 ## Run it
 
 ```shell
